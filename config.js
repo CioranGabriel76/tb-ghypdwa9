@@ -3,6 +3,6 @@ window.TBN_WEB = {
  "url": "https://dveqwezmgsgfjqydxsgq.supabase.co",
  "cheie": "sb_publishable_2FiWiu6_oPPqVzOY-YEbdw_BKY2yVvp",
  "contact": "office@cginexus.ro · 0786 084 800",
- "versiune": "4.2.5",
+ "versiune": "4.3.0",
  "versiune_termeni": "1.4"
 };

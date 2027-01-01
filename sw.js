@@ -1,7 +1,7 @@
 // TipsByNexus service worker: aplicația se poate instala pe ecranul telefonului și se actualizează singură.
 // Fișierele aplicației: "rețea întâi" (mereu ultima versiune când ești online), cu rezervă din cache când nu e internet.
 // Cererile către server (Supabase: login, bilete, bani) nu trec prin cache, niciodată.
-const V = 'tbn-4.2.5-202701011046';
+const V = 'tbn-4.3.0-202701011056';
 const SHELL = ['./', 'index.html', 'config.js', 'web_api.js', 'web_login.js', 'qrcode.js', 'qrcode_UTF8.js', 'manifest.webmanifest', 'iconite/icon-192.png', 'iconite/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
