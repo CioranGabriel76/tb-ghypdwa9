@@ -63,8 +63,50 @@
   function scrieSes() {
     const s = SES ? JSON.stringify(SES) : null;
     if (s) sessionStorage.setItem(K_SES, s); else sessionStorage.removeItem(K_SES);
-    if (s && localStorage.getItem(K_TINE) === "1") localStorage.setItem(K_SES, s);
+    // cu Face ID / amprentă (cheia PRF), sesiunea nu mai stă în telefon: la fiecare deschidere se confirmă cu fața sau degetul
+    if (s && localStorage.getItem(K_TINE) === "1" && !(citesteBio() || {}).ct) localStorage.setItem(K_SES, s);
   }
+
+  /* ---------------- Face ID / Touch ID / amprentă (WebAuthn, cheie de acces pe dispozitiv)
+     „prf”: emailul și parola stau criptate (AES-GCM) cu o cheie pe care telefonul o dă doar după confirmarea biometrică;
+     „poarta”: telefoanele fără extensia PRF: confirmarea biometrică deschide sesiunea memorată. */
+  const K_BIO = "tbn_bio", K_BIO_REFUZ = "tbn_bio_refuz";
+  function citesteBio() { try { return JSON.parse(localStorage.getItem(K_BIO) || "null"); } catch (e) { return null; } }
+  const b64 = u8 => btoa(String.fromCharCode(...new Uint8Array(u8))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const din64 = t => Uint8Array.from(atob(String(t).replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+  const aleator = n => crypto.getRandomValues(new Uint8Array(n));
+  async function bioDisponibil() {
+    try { return !!(window.PublicKeyCredential && window.isSecureContext && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch (e) { return false; }
+  }
+  const cheieAes = prf => crypto.subtle.importKey("raw", prf, "AES-GCM", false, ["encrypt", "decrypt"]);
+  function cerereBio(bio) {   // se cheamă fără niciun await înainte, în clipa atingerii (altfel telefonul refuză)
+    return navigator.credentials.get({publicKey: {challenge: aleator(32), rpId: location.hostname, userVerification: "required", timeout: 60000,
+      allowCredentials: [{type: "public-key", id: din64(bio.id)}], extensions: bio.salt ? {prf: {eval: {first: din64(bio.salt)}}} : {}}});
+  }
+  let OFERTA = null;          // emailul și parola, doar în memorie, până răspunzi la întrebarea „Intri cu Face ID data viitoare?”
+  async function activeazaBio(email, parola) {
+    const salt = aleator(32);
+    const cred = await navigator.credentials.create({publicKey: {challenge: aleator(32), rp: {name: "TipsByNexus", id: location.hostname},
+      user: {id: aleator(16), name: email, displayName: email}, pubKeyCredParams: [{type: "public-key", alg: -7}, {type: "public-key", alg: -257}],
+      authenticatorSelection: {authenticatorAttachment: "platform", userVerification: "required", residentKey: "preferred"}, timeout: 60000,
+      extensions: {prf: {eval: {first: salt}}}}});
+    const bio = {id: b64(cred.rawId), email, mod: "poarta"};
+    const ext = (cred.getClientExtensionResults && cred.getClientExtensionResults().prf) || {};
+    let prf = ext.results && ext.results.first;
+    if (!prf && ext.enabled) {   // unele telefoane dau cheia abia la prima folosire
+      try { const a = await cerereBio(Object.assign({}, bio, {salt: b64(salt)})); prf = ((a.getClientExtensionResults().prf || {}).results || {}).first; } catch (e) { /* rămâne „poarta” */ }
+    }
+    if (prf) {
+      const iv = aleator(12), ct = await crypto.subtle.encrypt({name: "AES-GCM", iv}, await cheieAes(prf), new TextEncoder().encode(JSON.stringify({email, parola})));
+      Object.assign(bio, {mod: "prf", salt: b64(salt), iv: b64(iv), ct: b64(ct)});
+    }
+    localStorage.setItem(K_BIO, JSON.stringify(bio));
+    localStorage.setItem(K_TINE, "1"); localStorage.setItem(K_EMAIL, email);
+    if (bio.mod === "prf") localStorage.removeItem(K_SES); else scrieSes();
+    localStorage.removeItem(K_BIO_REFUZ);
+    return bio.mod;
+  }
+  function stergeBio() { localStorage.removeItem(K_BIO); }
   function normalizeaza(j) {
     if (!j || !j.access_token) throw new Eroare("Contul a fost creat, dar trebuie confirmat pe email înainte de prima intrare.");
     j.expires_at = j.expires_at || Math.floor(Date.now() / 1000) + (+j.expires_in || 3600);
@@ -146,8 +188,8 @@
   const M = {};
 
   M.stare_initiala = async () => {
-    const info = await infoAplicatie();
-    const tine = localStorage.getItem(K_TINE) === "1" && localStorage.getItem(K_SES);
+    const info = await infoAplicatie(), bio = citesteBio();
+    const tine = localStorage.getItem(K_TINE) === "1" && (localStorage.getItem(K_SES) || (bio && bio.ct));
     return {versiune: (C.versiune || "") + " web", server_configurat: !!(C.url && C.cheie), contact: C.contact || "",
       pagina_bilet: info.pagina_bilet || "", versiune_termeni: C.versiune_termeni, actualizare: null, motor: false,
       delogare_minute: +(localStorage.getItem(K_DELOG) ?? 15), login_salvat: tine ? (localStorage.getItem(K_EMAIL) || "") : ""};
@@ -161,13 +203,38 @@
   M.progres_actualizare = async () => ({gata: false, procent: 0, eroare: null});
 
   M.login = async (email, parola, tineMinte) => {
-    const r = await dupaLogin(await cerere("POST", "/auth/v1/token?grant_type=password", {email: String(email).trim(), password: parola}));
-    if (tineMinte) { localStorage.setItem(K_TINE, "1"); localStorage.setItem(K_EMAIL, String(email).trim()); }
-    else { [K_TINE, K_EMAIL, K_SES].forEach(k => localStorage.removeItem(k)); }
+    email = String(email).trim();
+    const r = await dupaLogin(await cerere("POST", "/auth/v1/token?grant_type=password", {email, password: parola}));
+    if (tineMinte) {
+      localStorage.setItem(K_TINE, "1"); localStorage.setItem(K_EMAIL, email);
+      // seiful de parole al telefonului (Google Password Manager; pe iPhone, iCloud Keychain se oferă singur la formular)
+      try { if (window.PasswordCredential) navigator.credentials.store(new PasswordCredential({id: email, password: parola, name: email})); } catch (e) { /* */ }
+      const bio = citesteBio();
+      if (bio && bio.email !== email) stergeBio();
+      if ((!bio || bio.email !== email) && localStorage.getItem(K_BIO_REFUZ) !== email && await bioDisponibil()) {
+        OFERTA = {email, parola};
+        setTimeout(() => window.dispatchEvent(new CustomEvent("tbn-oferta-bio")), 900);
+      }
+    } else { [K_TINE, K_EMAIL, K_SES].forEach(k => localStorage.removeItem(k)); stergeBio(); }
     scrieSes();
     return r;
   };
   M.login_salvat = async () => {
+    const bio = citesteBio();
+    if (bio) {
+      let a;
+      try { a = await cerereBio(bio); }
+      catch (e) { throw new Eroare(e && e.name === "NotAllowedError" ? "Confirmarea cu Face ID / amprenta a fost anulată. Încearcă din nou sau scrie parola." : "Face ID / amprenta nu a mers pe acest telefon. Scrie parola."); }
+      if (bio.mod === "prf") {
+        const prf = ((a.getClientExtensionResults().prf || {}).results || {}).first;
+        if (!prf) throw new Eroare("Telefonul nu a dat cheia de deblocare. Scrie parola.");
+        let d;
+        try { d = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name: "AES-GCM", iv: din64(bio.iv)}, await cheieAes(prf), din64(bio.ct)))); }
+        catch (e) { stergeBio(); throw new Eroare("Datele memorate nu s-au putut deschide. Scrie parola o dată."); }
+        try { return await dupaLogin(await cerere("POST", "/auth/v1/token?grant_type=password", {email: d.email, password: d.parola})); }
+        catch (e) { if (e.cod === 400) { stergeBio(); throw new Eroare("Parola s-a schimbat între timp. Scrie parola nouă o dată; apoi poți reactiva Face ID / amprenta."); } throw e; }
+      }
+    }
     let s = null; try { s = JSON.parse(localStorage.getItem(K_SES) || "null"); } catch (e) { /* */ }
     if (!s || !s.refresh_token) throw new Eroare("Nu există date memorate. Scrie parola.");
     try { return await dupaLogin(await cerere("POST", "/auth/v1/token?grant_type=refresh_token", {refresh_token: s.refresh_token})); }
@@ -175,9 +242,30 @@
   };
   M.uita_login = async () => {
     let s = null; try { s = JSON.parse(localStorage.getItem(K_SES) || "null"); } catch (e) { /* */ }
-    [K_TINE, K_EMAIL, K_SES].forEach(k => localStorage.removeItem(k));
+    [K_TINE, K_EMAIL, K_SES, K_BIO_REFUZ].forEach(k => localStorage.removeItem(k)); stergeBio();
     if (s && s.access_token) { try { await cerere("POST", "/auth/v1/logout?scope=local", {}, s.access_token); } catch (e) { /* */ } }
     return {};
+  };
+  /* Face ID / amprentă: folosite de web_login.js */
+  M.bio_stare = async () => { const b = citesteBio(); return {disponibil: await bioDisponibil(), activ: !!b, mod: b ? b.mod : "", email: b ? b.email : "", oferta: !!OFERTA}; };
+  M.bio_activeaza = async parola => {   // din întrebarea de după login (parola e în memorie) sau din Preferințe (parola scrisă acum)
+    let email, p;
+    if (OFERTA && parola == null) { email = OFERTA.email; p = OFERTA.parola; }
+    else {
+      await cereCont(); email = SES.user.email; p = String(parola || "");
+      await cerere("POST", "/auth/v1/token?grant_type=password", {email, password: p});   // verificăm parola înainte s-o memorăm
+    }
+    OFERTA = null;
+    let mod;
+    try { mod = await activeazaBio(email, p); }
+    catch (e) { throw new Eroare(e && e.name === "NotAllowedError" ? "Activarea a fost anulată." : "Telefonul nu a permis Face ID / amprenta pentru această pagină."); }
+    return {mod, mesaj: "Gata: data viitoare intri cu Face ID / amprenta."};
+  };
+  M.bio_refuza = async () => { if (OFERTA) localStorage.setItem(K_BIO_REFUZ, OFERTA.email); OFERTA = null; return {}; };
+  M.bio_dezactiveaza = async () => {
+    const b = citesteBio(); stergeBio();
+    if (b && b.mod === "prf" && SES && localStorage.getItem(K_TINE) === "1") scrieSes();
+    return {mesaj: "Intrarea cu Face ID / amprenta a fost oprită pe acest telefon."};
   };
   M.inregistrare = async (cod, nume, email, parola, acord, marketing) => {
     if (String(parola || "").length < 8) throw new Eroare("Parola trebuie să aibă cel puțin 8 caractere.");
@@ -200,7 +288,8 @@
   M.schimba_parola = async parolaNoua => {
     if (String(parolaNoua || "").length < 8) throw new Eroare("Parola trebuie să aibă cel puțin 8 caractere.");
     await cerere("PUT", "/auth/v1/user", {password: parolaNoua}, await token());
-    return {mesaj: "Parola a fost schimbată."};
+    const b = citesteBio(); if (b && b.mod === "prf") stergeBio();   // parola memorată pentru Face ID nu mai e bună
+    return {mesaj: "Parola a fost schimbată." + (b && b.mod === "prf" ? " Intrarea cu Face ID / amprenta se reactivează la următoarea intrare cu parola." : "")};
   };
   M.logout = async () => {
     // cu „Ține-mă minte”, sesiunea memorată rămâne (ca parola memorată din aplicația de calculator); altfel se închide pe server
@@ -211,7 +300,7 @@
   M.accepta_termeni = async () => { await cereCont(); await rpc("accepta_termeni", {versiune: C.versiune_termeni}); PROFIL = await profil(); return {profil: PROFIL}; };
   M.sterge_contul_meu = async () => {
     await cereCont(); await rpc("sterge_contul_meu");
-    SES = null; PROFIL = null; sessionStorage.removeItem(K_SES); [K_TINE, K_EMAIL, K_SES].forEach(k => localStorage.removeItem(k));
+    SES = null; PROFIL = null; sessionStorage.removeItem(K_SES); [K_TINE, K_EMAIL, K_SES, K_BIO, K_BIO_REFUZ].forEach(k => localStorage.removeItem(k));
     return {mesaj: "Contul și datele tale au fost șterse."};
   };
   M.seteaza_notificari = async activ => { await cereCont(); await rpc("seteaza_notificari", {valoare: !!activ}); PROFIL = await profil(); return {profil: PROFIL, mesaj: "Salvat."}; };
