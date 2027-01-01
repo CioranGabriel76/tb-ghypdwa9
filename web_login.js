@@ -1,4 +1,4 @@
-/* TipsByNexus web: intrarea cu Face ID / Touch ID / amprentă (partea vizibilă). Logica e în web_api.js (bio_*). */
+/* NexusTips web: intrarea cu Face ID / Touch ID / amprentă (partea vizibilă). Logica e în web_api.js (bio_*). */
 (function () {
   "use strict";
   const API = () => window.WEB_API;

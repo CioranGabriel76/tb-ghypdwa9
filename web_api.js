@@ -1,4 +1,4 @@
-/* TipsByNexus · varianta web (telefon, tabletă, browser).
+/* NexusTips · varianta web (telefon, tabletă, browser).
    Face în browser ce face, în aplicația de calculator, clasa Api din AgentAIPariuri.py: vorbește direct cu serverul
    Supabase (aceleași tabele și funcții, aceleași drepturi). Setările de administrator și sarcinile programate
    rămân doar în aplicația de calculator. Configurația (adresa serverului, cheia publică) vine din config.js. */
@@ -86,7 +86,7 @@
   let OFERTA = null;          // emailul și parola, doar în memorie, până răspunzi la întrebarea „Intri cu Face ID data viitoare?”
   async function activeazaBio(email, parola) {
     const salt = aleator(32);
-    const cred = await navigator.credentials.create({publicKey: {challenge: aleator(32), rp: {name: "TipsByNexus", id: location.hostname},
+    const cred = await navigator.credentials.create({publicKey: {challenge: aleator(32), rp: {name: "NexusTips", id: location.hostname},
       user: {id: aleator(16), name: email, displayName: email}, pubKeyCredParams: [{type: "public-key", alg: -7}, {type: "public-key", alg: -257}],
       authenticatorSelection: {authenticatorAttachment: "platform", userVerification: "required", residentKey: "preferred"}, timeout: 60000,
       extensions: {prf: {eval: {first: salt}}}}});
@@ -151,7 +151,7 @@
   function evalueaza(cod, g, o, pauza) {
     const t = g + o;
     if (["1", "X", "2"].includes(cod)) return {"1": g > o, X: g === o, "2": o > g}[cod];
-    if (["PSF1", "PSFX", "PSF2"].includes(cod)) { if (!pauza) return null; const [pg, po] = pauza; return {PSF1: pg > po || g > o, PSFX: pg === po || g === o, PSF2: po > pg || o > g}[cod]; }
+    if (["PSF1", "PSFX", "PSF2"].includes(cod)) { if ({PSF1: g > o, PSFX: g === o, PSF2: o > g}[cod]) return true; if (!pauza) return null; const [pg, po] = pauza; return {PSF1: pg > po || g > o, PSFX: pg === po || g === o, PSF2: po > pg || o > g}[cod]; }
     if (cod === "GG") return g > 0 && o > 0;
     if (cod === "GG3+") return g > 0 && o > 0 && t >= 3;
     if (["1X", "X2", "12"].includes(cod)) return {"1X": g >= o, X2: o >= g, "12": g !== o}[cod];
@@ -175,7 +175,16 @@
   const azi = () => ziIso(new Date());
   const ziMinus = n => { const d = new Date(); d.setDate(d.getDate() - n); return ziIso(d); };
   const r2 = x => Math.round(x * 100) / 100;
-  const nr = x => parseFloat(String(x).replace(",", "."));
+  /* 4.3.1: sume ca în România sau ca în engleză („1.000,50”, „1000,50”, „1 000,50”, „1000.50”, „1.000”);
+     aceleași reguli ca numar_ro() din aplicația de calculator */
+  const nr = (x, ce = "Suma") => {
+    let s = String(x ?? "").trim().replace(/[\u00a0 ]/g, "").replace(/lei$/i, "");
+    if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
+    else if (/^[+-]?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
+    if (!/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(s)) throw new Eroare(`${ce} nu e un număr valid (ex. 1.000,50 sau 1000,50).`);
+    return parseFloat(s);
+  };
+  const mizaValida = (x, ce = "Miza") => { const v = r2(nr(x, ce)); if (!(v > 0 && v <= 1e6)) throw new Eroare(`${ce} trebuie să fie mai mare decât 0.`); return v; };
   const dmy = iso => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
   const RANG = {zilei: 0, pronostic: 1, cupe: 2};
   const sorteazaBilete = l => l.sort((a, b) => (b.zi_raport || "").localeCompare(a.zi_raport || "") || (RANG[a.categorie] ?? 9) - (RANG[b.categorie] ?? 9) || (a.ordine || 0) - (b.ordine || 0));
@@ -389,7 +398,7 @@
     if (!["prudent", "echilibrat", "visator", "superdreamer", "strategie"].includes(mod)) throw new Eroare("Tip de bilet necunoscut.");
     if (mod === "strategie" && !(await rpc("strategie_permis"))) throw new Eroare("„Din zona mea de confort” nu e disponibilă pentru contul tău.");
     if (mod === "superdreamer" && tip() !== "premium") throw new Eroare("Biletele Super Dreamer sunt incluse în contul Premium.");
-    const chei = ["id", "competitie", "ora", "gazde", "oaspeti", "cod", "piata", "sansa", "cota", "cota_est", "motiv"];
+    const chei = ["id", "competitie", "ora", "gazde", "oaspeti", "cod", "piata", "sansa", "cota", "cota_est", "sursa_cota", "motiv"];
     const selectii = (bilet.selectii || []).slice(0, 20).map(x => { const o = {}; chei.forEach(k => { o[k] = x[k] === undefined ? null : x[k]; }); o.verdict = "in_curs"; return o; });
     if (!selectii.length) throw new Eroare("Biletul nu are meciuri.");
     const sansa = Math.round(selectii.reduce((p, x) => p * (parseFloat(x.sansa) || 0), 1) * 1e6) / 1e6;
@@ -468,7 +477,7 @@
   M.strategie_joaca = async (bilet, miza) => {
     await cereCont();
     if (bilet && typeof bilet === "object") bilet = (await M.salveaza_bilet_meu(Object.assign({}, bilet, {mod: "strategie"}))).bilet.id;
-    const v = r2(nr(miza));
+    const v = mizaValida(miza);
     const d = (await rpc("strategie_joaca", {p_bilet: parseInt(bilet, 10), p_miza: v})) || {};
     const lei = String(d.miza ?? v).replace(/\.?0+$/, "");
     return Object.assign({mesaj: `Biletul a fost jucat din bugetul virtual al strategiei: ${lei} lei. Îl urmărești mai jos, la „Biletele strategiei”.`, id: bilet}, d);
@@ -489,7 +498,7 @@
   M.semafor = async () => { await cereCont(); return {repere: (await rpc("semafor_repere")) || {}}; };
   M.buget_suma_reala = async (id, suma) => {
     await cereCont();
-    const v = suma == null || suma === "" ? null : r2(nr(suma));
+    const v = suma == null || suma === "" ? null : r2(nr(suma, "Suma încasată")); if (v != null && v < 0) throw new Eroare("Suma încasată nu poate fi negativă.");
     await rpc("buget_suma_reala", {p_id: parseInt(id, 10), p_suma: v});
     return {mesaj: v != null ? "Suma încasată a fost salvată." : "Revine la suma calculată de aplicație."};
   };
@@ -509,11 +518,11 @@
   M.bilant_joaca = async (sursa, biletId, miza, cota, casa = "", nota = "", castigManual = null) => {
     await cereCont();
     if (!["bilet", "mele"].includes(sursa)) throw new Eroare("Bilet necunoscut.");
-    miza = r2(nr(miza)); cota = Math.round(nr(cota) * 1000) / 1000;
+    miza = mizaValida(miza, "Suma investită"); cota = Math.round(nr(cota, "Cota") * 1000) / 1000;
     if (!(miza > 0 && miza <= 1e6)) throw new Eroare("Suma investită trebuie să fie mai mare decât 0.");
     if (!(cota >= 1 && cota <= 1e5)) throw new Eroare("Cota trebuie să fie cel puțin 1,00.");
     let cm = null;
-    if (castigManual != null && castigManual !== "") { cm = r2(nr(castigManual)); if (cm < 0) throw new Eroare("Câștigul nu poate fi negativ."); }
+    if (castigManual != null && castigManual !== "") { cm = r2(nr(castigManual, "Câștigul")); if (cm < 0) throw new Eroare("Câștigul nu poate fi negativ."); }
     await insereaza("bilant_pariuri", [{utilizator: uid(), sursa, bilet_id: parseInt(biletId, 10), miza, cota, casa: String(casa || "").slice(0, 60) || null,
       nota: String(nota || "").slice(0, 300) || null, castig_manual: cm}], "utilizator,sursa,bilet_id", false);
     return {mesaj: "Biletul a fost trecut în Banii mei → Bani reali."};
@@ -527,7 +536,7 @@
   M.seteaza_buget = async valoare => {
     await cereCont();
     if (valoare == null || valoare === "" || valoare === 0 || valoare === "0") { await sterge("bilant_buget", `utilizator=eq.${uid()}`); return {mesaj: "Bugetul lunar a fost scos."}; }
-    const v = r2(nr(valoare)); if (!(v > 0)) throw new Eroare("Bugetul trebuie să fie mai mare decât 0.");
+    const v = r2(nr(valoare, "Bugetul")); if (!(v > 0)) throw new Eroare("Bugetul trebuie să fie mai mare decât 0.");
     await insereaza("bilant_buget", [{utilizator: uid(), buget_lunar: v, actualizat: new Date().toISOString()}], "utilizator", false);
     return {mesaj: `Bugetul lunar: ${v.toLocaleString("ro-RO", {minimumFractionDigits: 2, maximumFractionDigits: 2})} lei.`};
   };

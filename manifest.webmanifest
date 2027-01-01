@@ -1,6 +1,6 @@
 {
- "name": "TipsByNexus",
- "short_name": "TipsByNexus",
+ "name": "NexusTips",
+ "short_name": "NexusTips",
  "description": "Pronosticuri de fotbal, biletele tale și rezultatele lor.",
  "lang": "ro",
  "start_url": "./",

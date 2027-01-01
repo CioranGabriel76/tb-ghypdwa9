@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Verificare TipsByNexus</title>
+<html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Verificare NexusTips</title>
 <link rel="icon" type="image/png" sizes="192x192" href="iconite/icon-192.png">
 <link rel="apple-touch-icon" href="iconite/icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="TipsByNexus">
+<meta name="apple-mobile-web-app-title" content="NexusTips">
 <meta name="robots" content="noindex, nofollow">
 <script src="config.js"></script><script src="qrcode.js"></script><script src="qrcode_UTF8.js"></script><script src="web_api.js"></script><script src="web_login.js" defer></script>
 <style>
@@ -70,7 +70,7 @@ button:disabled{opacity:.6;cursor:default}
 </style></head><body>
 <svg width="0" height="0" style="position:absolute"><defs><linearGradient id="gr" x1="0" x2="1"><stop offset="0" stop-color="#12a150"/><stop offset="1" stop-color="#7ed957"/></linearGradient></defs></svg>
 <div class="hero">
-  <div class="bar"><div class="brand"><i>TN</i>Verificare TipsByNexus</div>
+  <div class="bar"><div class="brand"><i>NT</i>Verificare NexusTips</div>
     <div class="act"><button id="b-act">↻ Actualizează</button><button id="b-print">⎙ Printează / PDF</button><button class="pr" id="b-inchide">Închide</button></div></div>
   <h1 id="titlu">Se încarcă…</h1>
   <p id="sub"></p>
@@ -80,7 +80,7 @@ button:disabled{opacity:.6;cursor:default}
   <div class="filtre" id="filtre"><button class="ch on" data-f="toate">Toate</button><button class="ch" data-f="castigat">✔ Câștigate</button><button class="ch" data-f="pierdut">✕ Pierdute</button><button class="ch" data-f="activ">● Active</button></div>
   <div class="grid" id="grid"></div>
   <div class="foot">Rezultatele sunt din timpul regulamentar (fără prelungiri). Meciurile amânate sau anulate nu se socotesc nici câștigate, nici pierdute.<br>
-  TipsByNexus oferă doar informații și inspirație; nu este casă de pariuri. 18+ · Pariurile pot crea dependență · Joc Responsabil 0800 800 099 (gratuit).</div>
+  NexusTips oferă doar informații și inspirație; nu este casă de pariuri. 18+ · Pariurile pot crea dependență · Joc Responsabil 0800 800 099 (gratuit).</div>
 </div>
 <script>
 "use strict";
@@ -108,7 +108,7 @@ function deseneaza() {
   const B = DATE.bilete || [];
   $("#titlu").textContent = DATE.titlu || "Verificare";
   $("#sub").textContent = [DATE.descriere, "rezultate actualizate " + (DATE.actualizat || ""), "timp regulamentar"].filter(Boolean).join("  ·  ");
-  document.title = (DATE.titlu || "Verificare") + " · TipsByNexus";
+  document.title = (DATE.titlu || "Verificare") + " · NexusTips";
   if (!B.length) { $("#kpis").innerHTML = ""; $("#filtre").classList.add("ascuns"); $("#grid").innerHTML = `<div class="gol">Nu există bilete pentru această zi.</div>`; return; }
   const u = {}; B.forEach(b => b.selectii.forEach(s => u[s.id + "|" + (s.cod || s.piata)] = s.verdict || "in_curs"));
   const v = Object.values(u), W = v.filter(x => x === "bun").length, L = v.filter(x => x === "rau").length, P = v.filter(x => !FIN.includes(x)).length;
