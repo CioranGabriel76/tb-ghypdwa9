@@ -288,10 +288,24 @@
     await cerere("POST", "/auth/v1/recover", {email: String(email).trim()});
     return {mesaj: "Dacă adresa are cont, primește un email cu un cod de resetare. Scrie-l mai jos."};
   };
+  /* Codul din email merge o singură dată. Dacă a trecut, dar parola nouă e refuzată (de ex. e aceeași cu cea veche),
+     păstrăm în memorie sesiunea dată de cod: omul alege altă parolă fără să ceară alt cod. */
+  let RECUPERARE = null;
   M.recuperare_confirma = async (email, cod, parolaNoua) => {
     if (String(parolaNoua || "").length < 8) throw new Eroare("Parola trebuie să aibă cel puțin 8 caractere.");
-    const d = normalizeaza(await cerere("POST", "/auth/v1/verify", {type: "recovery", email: String(email).trim(), token: String(cod).trim()}));
-    await cerere("PUT", "/auth/v1/user", {password: parolaNoua}, d.access_token);
+    const cheie = String(email).trim().toLowerCase() + "|" + String(cod).trim();
+    let tok;
+    if (RECUPERARE && RECUPERARE.cheie === cheie && RECUPERARE.expira > Date.now() / 1000 + 30) tok = RECUPERARE.token;
+    else {
+      const d = normalizeaza(await cerere("POST", "/auth/v1/verify", {type: "recovery", email: String(email).trim(), token: String(cod).trim()}));
+      tok = d.access_token; RECUPERARE = {cheie, token: tok, expira: d.expires_at};
+    }
+    try { await cerere("PUT", "/auth/v1/user", {password: parolaNoua}, tok); }
+    catch (e) {
+      if (/diferită de cea veche/.test(e.message)) throw new Eroare("Parola nouă trebuie să fie diferită de cea veche. Alege alta și apasă din nou: codul din email rămâne bun.", e.cod);
+      throw e;
+    }
+    RECUPERARE = null;
     return dupaLogin(await cerere("POST", "/auth/v1/token?grant_type=password", {email: String(email).trim(), password: parolaNoua}));
   };
   M.schimba_parola = async parolaNoua => {
